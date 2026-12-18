@@ -1,0 +1,13 @@
+# Local dev dependencies (Postgres + Redis). NOT run on the dev machine that authored this file (no Docker there).
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: recorder, POSTGRES_PASSWORD: recorder, POSTGRES_DB: recorder }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["6379:6379"]
+volumes:
+  pgdata: {}

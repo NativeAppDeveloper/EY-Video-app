@@ -1,0 +1,189 @@
+// RecorderApp DB schema (Phase 1).
+// Assumption: users live in YOUR existing system; we only store their ids as opaque strings.
+// Partial unique indexes / CHECK constraints Prisma cannot express are added by hand in the
+// migration SQL (see prisma/migrations/0001_init/migration.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SessionStatus {
+  CREATED
+  WAITING
+  ACTIVE
+  ENDING
+  ENDED
+  NO_SHOW
+  FAILED
+  CANCELLED
+}
+
+enum EndReason {
+  COMPLETED
+  NO_SHOW
+  USER_LEFT
+  DISCONNECT_TIMEOUT
+  RECORDING_FAILED
+  SERVER_ERROR
+  ADMIN
+}
+
+enum RecordingMode {
+  TRACK
+  COMPOSITE
+}
+
+enum RecordingStatus {
+  PENDING    // row created, egress not started yet
+  STARTING   // StartEgress call in flight / retrying
+  RECORDING  // egress_started webhook seen
+  UPLOADING  // egress_ended seen, verifying file in storage
+  READY      // file verified in S3, size > 0
+  FAILED
+  DELETED    // removed on user request / retention
+}
+
+enum RecordingKind {
+  PARTICIPANT // one participant's camera+mic in one MP4 (TRACK mode, via participant egress)
+  COMPOSITE   // one mixed file
+  MERGED      // ffmpeg-merged MP4 built from TRACK files
+}
+
+model Session {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomName          String        @unique @map("room_name") // uuid, never contains user ids
+  userAId           String        @map("user_a_id")
+  userBId           String        @map("user_b_id")
+  status            SessionStatus @default(CREATED)
+  endReason         EndReason?    @map("end_reason")
+  sessionLengthSec  Int           @default(25) @map("session_length_sec")
+  recordingMode     RecordingMode @default(TRACK) @map("recording_mode")
+
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  bothConnectedAt   DateTime?     @map("both_connected_at") @db.Timestamptz(3)
+  startedAt         DateTime?     @map("started_at") @db.Timestamptz(3)  // server-authoritative start of the 25s
+  endsAt            DateTime?     @map("ends_at") @db.Timestamptz(3)     // startedAt + length (sent to clients)
+  endedAt           DateTime?     @map("ended_at") @db.Timestamptz(3)
+  noShowDeadlineAt  DateTime      @map("no_show_deadline_at") @db.Timestamptz(3)
+
+  roomDeletedAt     DateTime?     @map("room_deleted_at") @db.Timestamptz(3) // cleanup tracking, also for terminal non-ENDED states
+  egressStoppedAt   DateTime?     @map("egress_stopped_at") @db.Timestamptz(3)
+
+  // Optimistic concurrency: every transition does UPDATE ... WHERE id=? AND status=? and bumps version.
+  version           Int           @default(0)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  participants      SessionParticipant[]
+  recordings        Recording[]
+  events            SessionEvent[]
+
+  @@index([status, createdAt])
+  @@index([userAId])
+  @@index([userBId])
+  @@map("sessions")
+}
+
+model SessionParticipant {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId        String    @map("session_id") @db.Uuid
+  userId           String    @map("user_id")
+
+  consentAt        DateTime? @map("consent_at") @db.Timestamptz(3) // recording consent (legal)
+  consentTextVer   String?   @map("consent_text_version")
+  tokenIssuedCount Int       @default(0) @map("token_issued_count")
+  lastTokenAt      DateTime? @map("last_token_at") @db.Timestamptz(3)
+  joinedAt         DateTime? @map("joined_at") @db.Timestamptz(3)     // participant_joined webhook
+  publishingAt     DateTime? @map("publishing_at") @db.Timestamptz(3) // track_published (video+audio) seen
+  leftAt           DateTime? @map("left_at") @db.Timestamptz(3)
+  disconnectedAt   DateTime? @map("disconnected_at") @db.Timestamptz(3) // set on drop, cleared on reconnect (grace period)
+
+  session          Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@map("session_participants")
+}
+
+model Recording {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId      String          @map("session_id") @db.Uuid
+  kind           RecordingKind
+  userId         String?         @map("user_id") // set for PARTICIPANT kind
+  status         RecordingStatus @default(PENDING)
+  egressId       String?         @unique @map("egress_id")
+  startAttempts  Int             @default(0) @map("start_attempts")
+  storageKey     String?         @map("storage_key") // S3 object key (never a public URL)
+  sizeBytes      BigInt?         @map("size_bytes")
+  durationMs     BigInt?         @map("duration_ms")
+  error          String?
+  verifiedAt     DateTime?       @map("verified_at") @db.Timestamptz(3)
+  deleteAfter    DateTime?       @map("delete_after") @db.Timestamptz(3) // retention policy
+  deletedAt      DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  session        Session         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([status])
+  @@index([deleteAfter])
+  @@map("recordings")
+}
+
+// Dedupe store: LiveKit webhook event ids. INSERT ... ON CONFLICT DO NOTHING decides "first time or duplicate".
+model WebhookEvent {
+  id          String   @id // LiveKit event id
+  event       String
+  roomName    String?  @map("room_name")
+  receivedAt  DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+
+  @@index([receivedAt])
+  @@map("webhook_events")
+}
+
+// Idempotency-Key support for POST /sessions.
+model IdempotencyKey {
+  key          String   // from header
+  userId       String   @map("user_id")
+  requestHash  String   @map("request_hash") // same key + different body => 422
+  sessionId    String?  @map("session_id") @db.Uuid
+  responseJson Json?    @map("response_json")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([userId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
+// Append-only audit trail: every state transition + notable event. Makes "stuck session" debugging easy.
+model SessionEvent {
+  id         BigInt   @id @default(autoincrement())
+  sessionId  String   @map("session_id") @db.Uuid
+  type       String   // e.g. TRANSITION, EGRESS_START_RETRY, REAPER_FIX
+  fromStatus SessionStatus? @map("from_status")
+  toStatus   SessionStatus? @map("to_status")
+  data       Json?
+  at         DateTime @default(now()) @db.Timestamptz(3)
+
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, at])
+  @@map("session_events")
+}
+
+// Daily cost/usage rollup written by the daily report job.
+model DailyUsage {
+  day                 DateTime @id @db.Date
+  sessions            Int
+  participantMinutes  Decimal  @db.Decimal(12, 2) @map("participant_minutes")
+  egressMinutes       Decimal  @db.Decimal(12, 2) @map("egress_minutes")
+  orphanRoomsFound    Int      @map("orphan_rooms_found")
+  estimatedCostUsd    Decimal  @db.Decimal(12, 2) @map("estimated_cost_usd")
+
+  @@map("daily_usage")
+}

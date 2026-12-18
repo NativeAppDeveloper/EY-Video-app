@@ -1,0 +1,82 @@
+:root {
+  --bg: #0b0f14; --panel: #151b23; --panel2: #1e2631; --text: #eef2f6; --muted: #9aa7b6; --accent: #4f8cff; --accent-text: #fff;
+  --ok: #3ecf8e; --warn: #f5b942; --bad: #ff6b6b; --radius: 14px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+h1 { font-size: clamp(1.25rem, 4vw, 1.75rem); margin: 0 0 .5rem; }
+p { margin: .4rem 0; }
+.muted { color: var(--muted); } .small { font-size: .85rem; } .ok { color: var(--ok); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* visible keyboard focus everywhere */
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 5px var(--accent); }
+
+.card { max-width: 560px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); min-height: 100%; display: flex; flex-direction: column; gap: 14px; }
+.card.center { justify-content: center; align-items: center; text-align: center; }
+.tone-good h1 { color: var(--ok); } .tone-bad h1 { color: var(--bad); }
+.stack { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+
+.btn { min-height: 44px; padding: 10px 18px; border-radius: 999px; border: 1px solid #33404f; background: var(--panel2); color: var(--text); font: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.btn:hover:not(:disabled) { background: #283243; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.btn.big { min-height: 52px; font-size: 1.05rem; width: 100%; }
+.btn.small { min-height: 36px; padding: 6px 12px; font-size: .85rem; }
+
+/* lobby */
+.check { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 480px) { .check { grid-template-columns: 220px 1fr; } }
+.preview { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; }
+.preview video, .preview .placeholder { width: 100%; height: 100%; object-fit: cover; }
+.pickers { display: grid; gap: 8px; }
+.pickers label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+select { min-height: 44px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid #33404f; padding: 0 10px; font: inherit; width: 100%; }
+.consent { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); padding: 14px; border-radius: var(--radius); font-size: .92rem; cursor: pointer; }
+.consent input { width: 24px; height: 24px; flex: none; margin-top: 2px; }
+.placeholder { display: grid; place-items: center; background: var(--panel); color: var(--muted); text-align: center; padding: 12px; font-size: .9rem; }
+.placeholder.over { position: absolute; inset: 0; }
+.mirror { transform: scaleX(-1); } /* my own video behaves like a mirror; the partner sees it un-mirrored */
+
+.banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 12px; font-size: .9rem; background: var(--panel2); border-left: 4px solid var(--accent); }
+.banner.warn { border-color: var(--warn); } .banner.bad { border-color: var(--bad); }
+
+.spinner-wrap { display: grid; gap: 12px; justify-items: center; }
+.spinner { width: 40px; height: 40px; border-radius: 50%; border: 4px solid #33404f; border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* call screen: remote video fills the screen, local video is a small picture-in-picture, controls at the bottom */
+.call { position: fixed; inset: 0; background: #000; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+.call .remote { position: absolute; inset: 0; background: #05080c; }
+.call .remote video { width: 100%; height: 100%; object-fit: cover; } /* "cover" is what a 1:1 call expects; contain on tiny landscape below */
+.call .placeholder.big { width: 100%; height: 100%; font-size: 1.15rem; background: #0a1017; }
+.partner-flags { position: absolute; left: 12px; bottom: 96px; display: flex; gap: 8px; }
+.partner-flags span { background: rgba(0,0,0,.65); padding: 4px 10px; border-radius: 999px; font-size: .8rem; }
+.call .local { position: absolute; right: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); width: clamp(96px, 24vw, 180px); aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; border: 2px solid rgba(255,255,255,.35); background: var(--panel); z-index: 2; }
+.call .local video, .call .local .placeholder { width: 100%; height: 100%; object-fit: cover; }
+.call .local .placeholder.small { font-size: .75rem; }
+.topbar { position: relative; z-index: 3; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px 8px; background: linear-gradient(#000a, transparent); }
+.timer { display: flex; flex-direction: column; align-items: flex-start; }
+.timer .digits { font-size: clamp(2.5rem, 10vw, 4rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 8px #000; }
+.timer .label { font-size: .95rem; text-shadow: 0 1px 4px #000; } .timer .sub { font-size: .8rem; color: var(--muted); }
+.timer.urgent .digits { color: var(--bad); }
+.qualities { display: flex; gap: 10px; }
+.quality { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; padding: 4px; background: #0008; border-radius: 6px; }
+.quality i { width: 4px; background: #667; border-radius: 1px; } .quality i:nth-child(1) { height: 5px; } .quality i:nth-child(2) { height: 9px; } .quality i:nth-child(3) { height: 13px; }
+.quality.q-excellent i.on, .quality.q-good i.on { background: var(--ok); } .quality.q-poor i.on { background: var(--warn); } .quality.q-lost i { background: var(--bad); }
+.banners { position: absolute; top: calc(96px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 3; display: grid; gap: 8px; pointer-events: none; }
+.banners > * { pointer-events: auto; background: #101722ee; }
+.controls { position: relative; z-index: 3; grid-row: 3; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 12px 12px max(16px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #000b); }
+.ctl { min-width: 64px; min-height: 52px; padding: 0 16px; border-radius: 26px; border: 1px solid #ffffff40; background: #1e2631d0; color: var(--text); font: inherit; cursor: pointer; }
+.ctl.off { background: #fff; color: #111; } .ctl.leave { background: #c0392b; border-color: #c0392b; } .ctl:disabled { opacity: .45; cursor: not-allowed; }
+.devices-panel { position: absolute; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 4; background: var(--panel); border-radius: var(--radius); padding: 12px; max-width: 420px; }
+
+/* very small / landscape phones: smaller PiP, banners below the timer */
+@media (max-height: 480px) {
+  .call .local { width: 110px; bottom: 76px; } .timer .digits { font-size: 2rem; }
+  .banners { top: 64px; max-width: 60%; } .controls { padding-top: 6px; }
+}
+@media (max-width: 340px) { .ctl { min-width: 56px; padding: 0 10px; font-size: .85rem; } }
